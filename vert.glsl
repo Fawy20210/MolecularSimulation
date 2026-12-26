@@ -5,8 +5,12 @@ layout (location = 1) in vec3 aColor;
 
 out vec4 vertexColor; // specify a color output to the fragment shader
 
+uniform mat4 model;
+uniform mat4 view;
+uniform mat4 projection;
+
 void main()
 {
-  gl_Position = vec4(aPos, 1.0);
+  gl_Position = projection * view * model * vec4(aPos, 1.0);
   vertexColor = vec4(aColor, 1.0);//vec4((aPos+0.5), 1.0); // set the output variable to a dark-red color
 }

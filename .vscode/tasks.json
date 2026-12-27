@@ -7,7 +7,12 @@
             "args": [
                 "-fdiagnostics-color=always",
                 "-g",
+                "-Wall",
+                "-Wextra",
                 "-std=c++17",
+                "-g3",
+                "-ggdb3",
+                "-D_GLIBCXX_DEBUG",
                 "${file}",
                 "${workspaceFolder}\\External\\src\\gl.c",
                 "-o",

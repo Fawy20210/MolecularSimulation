@@ -19,6 +19,9 @@ void mouse_callback(GLFWwindow* window, double xpos, double ypos);
 void scroll_callback(GLFWwindow* window, double xoffset, double yoffset);
 void processInput(GLFWwindow *window);
 
+float calcAttraction(float dist, float c1, float c2);
+void calcVelocities();
+
 Camera camera(glm::vec3(0.0f, 0.0f, 5.0f));
 
 float deltaTime = 0.0f;	// Time between current frame and last frame
@@ -27,6 +30,18 @@ float lastFrame = 0.0f; // Time of last frame
 float lastX = 400, lastY = 300;
 
 bool firstMouse = true;
+
+const int CircleVerticesAmount = 64;
+const int instanceCount = 100;
+
+
+float charges[instanceCount];
+glm::vec3 velocities[instanceCount];
+glm::vec3 positions[instanceCount];
+
+glm::vec3 instanced[instanceCount*2];
+
+
 
 int main( void ) {
     // Register the error callback function that we wrote earlier.
@@ -77,14 +92,8 @@ int main( void ) {
     glEnableVertexAttribArray(0);
 
 
+    
     /* float vertices[] = {
-        // positions         // colors
-        0.5f, 0.5f, 0.0f,  1.0f, 0.0f, 0.0f,   // bottom right
-        0.5f, -0.5f, 0.0f,  0.0f, 1.0f, 0.0f,   // bottom left
-        -0.5f,  -0.5f, 0.0f,  0.0f, 0.0f, 1.0f,    // top 
-        -0.5f,  0.5f, -0.5f,  1.0f, 0.0f, 1.0f,    // top 
-    }; */
-    float vertices[] = {
         -0.5f, -0.5f, -0.5f,  1.0f, 1.0f, 0.0f,
         0.5f, -0.5f, -0.5f,  1.0f, 1.0f, 0.0f,
         0.5f,  0.5f, -0.5f,  1.0f, 1.0f, 0.0f,
@@ -127,6 +136,7 @@ int main( void ) {
         -0.5f,  0.5f,  0.5f,  0.5f, 1.0f, 0.5f,
         -0.5f,  0.5f, -0.5f,  0.5f, 1.0f, 0.5f,
     };
+    */
     glm::vec3 cubePositions[] = {
         glm::vec3( 0.0f,  0.0f,  0.0f), 
         glm::vec3( 2.0f,  5.0f, -15.0f), 
@@ -140,11 +150,47 @@ int main( void ) {
         glm::vec3(-1.3f,  1.0f, -1.5f)  
     };
 
-    GLuint indices[] = {  // note that we start from 0!
-        0, 1, 3,   // first triangle
-        1, 2, 3    // second triangle
-    }; 
+    float vertices[(CircleVerticesAmount+1)*3];
+    vertices[0] = 0.0f;
+    vertices[1] = 0.0f;
+    vertices[2] = 0.0f;
 
+    for(int i=1; i<CircleVerticesAmount+1; i++){
+        vertices[i*3+0] = sin(glm::radians((float)360/CircleVerticesAmount*(i-1)));
+        vertices[i*3+1] = cos(glm::radians((float)360/CircleVerticesAmount*(i-1)));
+        vertices[i*3+2] = 0.0f;
+    }
+
+
+    int index = 0;
+    float offset = 0.1f;
+    for(int y = -10; y < 10; y += 2)
+    {
+        for(int x = -10; x < 10; x += 2)
+        {
+            glm::vec3 translation;
+            translation.x = (float)x / 1.0f + offset;
+            translation.y = (float)y / 1.0f + offset;
+            translation.z = 0.0f;
+            positions[index] = translation; //glm::vec3(0.0f,0.0f,0.0f);//
+            
+            index++;
+        }
+    }  
+    for(int i=0; i<instanceCount; i++){
+        instanced[i*2+0] = (i%3==0) ? glm::vec3(1.0f, 0.0f, 0.0f):glm::vec3(1.0f, 1.0f, 1.0f);
+        instanced[i*2+1] = (i%3==0) ? glm::vec3(1.0f, 1.0f, 1.0f):glm::vec3(0.5f, 0.5f, 0.5f);
+    }
+    
+    GLuint indices[CircleVerticesAmount*3];
+    indices[0] = 0;
+    indices[1] = CircleVerticesAmount;
+    indices[2] = 1;
+    for(int i=1; i<CircleVerticesAmount; i++){
+        indices[i*3+0] = 0;
+        indices[i*3+1] = i;
+        indices[i*3+2] = i+1;
+    }
 
     
     // Create Vertex Buffer Object
@@ -152,35 +198,65 @@ int main( void ) {
     glGenBuffers(1, &VBO);
     glBindBuffer(GL_ARRAY_BUFFER, VBO);  
     glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices, GL_STATIC_DRAW);
+
+    // Instanced Positions Buffer
+    GLuint InstancedPositionsBuffer;
+    glGenBuffers(1, &InstancedPositionsBuffer);
+    glBindBuffer(GL_ARRAY_BUFFER, InstancedPositionsBuffer);  
+    glBufferData(GL_ARRAY_BUFFER, sizeof(positions), positions, GL_DYNAMIC_DRAW);
     
+    // Instanced Buffer
+    GLuint InstancedBuffer;
+    glGenBuffers(1, &InstancedBuffer);
+    glBindBuffer(GL_ARRAY_BUFFER, InstancedBuffer);  
+    glBufferData(GL_ARRAY_BUFFER, sizeof(instanced), instanced, GL_STATIC_DRAW);
+
     // Create Vertex Attribute Object
     GLuint VAO;
     glGenVertexArrays(1, &VAO); 
     glBindVertexArray(VAO);
+
+
+    glBindBuffer(GL_ARRAY_BUFFER, VBO);  
     // position attribute
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float), (void*)0);
-    glEnableVertexAttribArray(0);  
-    // color attribute
-    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float), (void*)(3* sizeof(float)));
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 3 * sizeof(float), (void*)0);
+    glEnableVertexAttribArray(0); 
+
+    // offset attribute (instanced)
+    glBindBuffer(GL_ARRAY_BUFFER, InstancedPositionsBuffer);  
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 1 * sizeof(glm::vec3), (void*)(0* sizeof(glm::vec3)));
+    glVertexAttribDivisor(1, 1); 
     glEnableVertexAttribArray(1);
+    // color attribute (instanced)
+    glBindBuffer(GL_ARRAY_BUFFER, InstancedBuffer);  
+    glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, 2 * sizeof(glm::vec3), (void*)(0* sizeof(glm::vec3)));
+    glVertexAttribDivisor(2, 1); 
+    glEnableVertexAttribArray(2);
+    // scale attribute (instanced)
+    glVertexAttribPointer(3, 3, GL_FLOAT, GL_FALSE, 2 * sizeof(glm::vec3), (void*)(1* sizeof(glm::vec3)));
+    glVertexAttribDivisor(3, 1); 
+    glEnableVertexAttribArray(3);
     
     // Create Object Buffer
-    /* GLuint EBO;
+    GLuint EBO;
     glGenBuffers(1, &EBO);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, EBO);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(indices), indices, GL_STATIC_DRAW); */
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(indices), indices, GL_STATIC_DRAW);
 
 
     glEnable(GL_DEPTH_TEST);  
 
     shader.use();
 
-
-    
-
     glm::mat4 view;
 
 
+    for(int i=0; i<instanceCount; i++){
+        charges[i] = (i%3==0) ? 1.0f:-0.5f;
+        velocities[i] = glm::vec3(0.0f, 0.0f, 0.0f);
+    }
+
+    
 
     while(!glfwWindowShouldClose(window))
     {
@@ -200,32 +276,39 @@ int main( void ) {
         glm::mat4 projection;
         projection = glm::perspective(glm::radians(camera.Zoom), 800.0f / 600.0f, 0.1f, 100.0f);
 
+        glm::mat4 model = glm::mat4(1.0f);
+        model = glm::scale(model,glm::vec3(0.1f, 0.1f, 0.1f));
+        shader.setMat4("model", model);
         shader.setMat4("view", view);
         shader.setMat4("projection", projection);
-        for(unsigned int i = 0; i < 10; i++)
+        /* for(unsigned int i = 0; i < 10; i++)
         {
-                glm::mat4 model = glm::mat4(1.0f);
-                model = glm::translate(model, cubePositions[i]);
-                model = glm::translate(model, glm::vec3(sin((float)glfwGetTime()),0.0f,0.0f));
-                float angle = 20.0f * i; 
-                model = glm::rotate(model, glm::radians(angle), glm::vec3(1.0f, 0.3f, 0.5f));
-                model = glm::rotate(model, (float)glfwGetTime() * glm::radians(50.0f), glm::vec3(0.5f, 1.0f, 0.0f));
-                model = glm::scale(model, glm::vec3(sin((float)glfwGetTime()), sin((float)glfwGetTime()), sin((float)glfwGetTime())));
-                
-                shader.setMat4("model", model);
-                glDrawArrays(GL_TRIANGLES, 0, 36);
-            }
+            glm::mat4 model = glm::mat4(1.0f);
+            model = glm::translate(model, cubePositions[i]);
+            model = glm::translate(model, glm::vec3(sin((float)glfwGetTime()),0.0f,0.0f));
+            float angle = 20.0f * i; 
+            model = glm::rotate(model, glm::radians(angle), glm::vec3(1.0f, 0.3f, 0.5f));
+            model = glm::rotate(model, (float)glfwGetTime() * glm::radians(50.0f), glm::vec3(0.5f, 1.0f, 0.0f));
+            model = glm::scale(model, glm::vec3(sin((float)glfwGetTime()), sin((float)glfwGetTime()), sin((float)glfwGetTime())));
+            
+            shader.setMat4("model", model);
+            //glDrawArrays(GL_TRIANGLES, 0, 36);
+            glDrawElements(GL_TRIANGLES,CircleVerticesAmount*3,GL_UNSIGNED_INT,0);
+        } */
 
         /* glm::mat4 trans = glm::mat4(1.0f);
         trans = glm::translate(trans, glm::vec3(0.5f, -0.5f, 0.0f));
         trans = glm::rotate(trans, (float)glfwGetTime(), glm::vec3(0.0f, 0.0f, 1.0f)); */
         //trans = glm::scale(trans, glm::vec3(sin((float)glfwGetTime()), 1.0, 1.0));
 
-
+        calcVelocities();
+        glBindBuffer(GL_ARRAY_BUFFER, InstancedPositionsBuffer);
+        glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(positions), positions);
 
         glBindVertexArray(VAO);
-        glDrawArrays(GL_TRIANGLES, 0, 36);
-        //glDrawElements(GL_TRIANGLES,6,GL_UNSIGNED_INT,0);
+        //glDrawArrays(GL_TRIANGLES, 0, N*3*6);
+        //glDrawElements(GL_TRIANGLES,N*3,GL_UNSIGNED_INT,0);
+        glDrawElementsInstanced(GL_TRIANGLES,CircleVerticesAmount*3,GL_UNSIGNED_INT,0,instanceCount);
 
         // check and call events and swap the buffers
         glfwSwapBuffers(window);
@@ -285,4 +368,25 @@ void processInput(GLFWwindow *window)
     if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS)
         camera.ProcessKeyboard(3, deltaTime);
         //cameraPos += glm::normalize(glm::cross(cameraFront, cameraUp)) * cameraSpeed;
+}
+float calcAttraction(float dist, float c1, float c2){
+    return (c1 * c2)/(dist*dist);
+}
+void calcVelocities(){
+    for(int i=0; i<instanceCount; i++){
+
+        for(int j=0; j<instanceCount; j++){
+            if(i==j) continue;
+
+            glm::vec3 direction = glm::normalize(positions[i] - positions[j]);
+            float distance = glm::distance(positions[i],positions[j]);
+
+            if(distance < instanced[i*2+1].x+instanced[j*2+1].x) continue;
+            velocities[i] += direction * calcAttraction(distance,charges[i],charges[j]);
+
+        }
+    }
+    for(int i=0; i<instanceCount; i++){
+        positions[i] += velocities[i] * deltaTime;
+    }
 }
